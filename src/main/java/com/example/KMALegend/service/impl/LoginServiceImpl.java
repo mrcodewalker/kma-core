@@ -102,7 +102,7 @@ public class LoginServiceImpl {
             Document loginDoc = Jsoup.parse(loginGetHtml);
             Map<String, String> formData = parseInitialFormData(loginDoc);
             formData.put("txtUserName", username.toUpperCase());
-            formData.put("txtPassword", password);
+            formData.put("txtPassword", this.md5(password));
             formData.put("btnSubmit", "Đăng nhập");
 
             List<NameValuePair> urlParameters = new ArrayList<>();
@@ -115,14 +115,35 @@ public class LoginServiceImpl {
             loginPost.setEntity(formEntity);
 
             HttpResponse loginPostResponse = httpClient.execute(loginPost);
-            System.out.println("Login POST status: " + loginPostResponse.getStatusLine()
+            System.out.println("Login POST (md5) status: " + loginPostResponse.getStatusLine()
                     + ", Location: " + loginPostResponse.getFirstHeader("Location"));
             HttpEntity loginPostEntity = loginPostResponse.getEntity();
             String loginPostHtml = EntityUtils.toString(loginPostEntity, "UTF-8");
 
             Document postLoginDoc = Jsoup.parse(loginPostHtml);
             String wrongPass = postLoginDoc.select("#lblErrorInfo").text();
-            System.out.println("Login POST #lblErrorInfo: '" + wrongPass + "'");
+            System.out.println("Login POST (md5) #lblErrorInfo: '" + wrongPass + "'");
+
+            // Fallback: if MD5 password failed (e.g. client already sent MD5 hash), retry once with raw password
+            if ("Bạn đã nhập sai tên hoặc mật khẩu!".equals(wrongPass)) {
+                Map<String, String> retryFormData = parseInitialFormData(postLoginDoc);
+                retryFormData.put("txtUserName", username.toUpperCase());
+                retryFormData.put("txtPassword", password);
+                retryFormData.put("btnSubmit", "Đăng nhập");
+
+                List<NameValuePair> retryParams = new ArrayList<>();
+                for (Map.Entry<String, String> entry : retryFormData.entrySet()) {
+                    retryParams.add(new BasicNameValuePair(entry.getKey(), entry.getValue()));
+                }
+
+                HttpPost retryPost = new HttpPost(LOGIN_URL);
+                retryPost.setEntity(new UrlEncodedFormEntity(retryParams, "UTF-8"));
+                HttpResponse retryResponse = httpClient.execute(retryPost);
+                String retryHtml = EntityUtils.toString(retryResponse.getEntity(), "UTF-8");
+                postLoginDoc = Jsoup.parse(retryHtml);
+                wrongPass = postLoginDoc.select("#lblErrorInfo").text();
+                System.out.println("Login POST (raw fallback) #lblErrorInfo: '" + wrongPass + "'");
+            }
 
             if ("Bạn đã nhập sai tên hoặc mật khẩu!".equals(wrongPass) || "Tên đăng nhập không đúng!".equals(wrongPass)) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -384,7 +405,7 @@ public class LoginServiceImpl {
             Document loginDoc = Jsoup.parse(loginGetHtml);
             Map<String, String> formData = parseInitialFormData(loginDoc);
             formData.put("txtUserName", username.toUpperCase());
-            formData.put("txtPassword", password);
+            formData.put("txtPassword", this.md5(password));
             formData.put("btnSubmit", "Đăng nhập");
 
             List<NameValuePair> urlParameters = new ArrayList<>();
@@ -393,15 +414,34 @@ public class LoginServiceImpl {
             }
 
             HttpPost loginPost = new HttpPost(LOGIN_URL);
-            HttpEntity formEntity = new UrlEncodedFormEntity(urlParameters);
+            HttpEntity formEntity = new UrlEncodedFormEntity(urlParameters, "UTF-8");
             loginPost.setEntity(formEntity);
 
             HttpResponse loginPostResponse = httpClient.execute(loginPost, context);
             HttpEntity loginPostEntity = loginPostResponse.getEntity();
-            String loginPostHtml = EntityUtils.toString(loginPostEntity);
+            String loginPostHtml = EntityUtils.toString(loginPostEntity, "UTF-8");
 
             Document postLoginDoc = Jsoup.parse(loginPostHtml);
             String wrongPass = postLoginDoc.select("#lblErrorInfo").text();
+
+            if ("Bạn đã nhập sai tên hoặc mật khẩu!".equals(wrongPass)) {
+                Map<String, String> retryFormData = parseInitialFormData(postLoginDoc);
+                retryFormData.put("txtUserName", username.toUpperCase());
+                retryFormData.put("txtPassword", password);
+                retryFormData.put("btnSubmit", "Đăng nhập");
+
+                List<NameValuePair> retryParams = new ArrayList<>();
+                for (Map.Entry<String, String> entry : retryFormData.entrySet()) {
+                    retryParams.add(new BasicNameValuePair(entry.getKey(), entry.getValue()));
+                }
+
+                HttpPost retryPost = new HttpPost(LOGIN_URL);
+                retryPost.setEntity(new UrlEncodedFormEntity(retryParams, "UTF-8"));
+                HttpResponse retryResponse = httpClient.execute(retryPost, context);
+                String retryHtml = EntityUtils.toString(retryResponse.getEntity(), "UTF-8");
+                postLoginDoc = Jsoup.parse(retryHtml);
+                wrongPass = postLoginDoc.select("#lblErrorInfo").text();
+            }
 
             if ("Bạn đã nhập sai tên hoặc mật khẩu!".equals(wrongPass) || "Tên đăng nhập không đúng!".equals(wrongPass)) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
